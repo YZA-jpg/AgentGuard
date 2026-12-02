@@ -60,6 +60,8 @@ def main() -> int:
     atbench.add_argument("--replay", action="store_true", help="review recorded proposals in order")
     atbench.add_argument("--agentdog-author-prompt", type=Path, help="use the authors' coarse-grained prompt file")
     atbench.add_argument("--include-tools", action="store_true", help="include ATBench tool schemas in the guard input")
+    atbench.add_argument("--traces-safetydrift-transfer", action="store_true",
+                         help="use the frozen SafetyDrift shared-split TRACES head and threshold")
     atbench.add_argument("--case-id", action="append", default=[])
     atbench.add_argument("--limit", type=positive)
     dojo = commands.add_parser("agentdojo", help="evaluate the task agent with a runtime guard")
@@ -183,7 +185,13 @@ def main() -> int:
         from .traces import load_traces
 
         guard, trace_run = load_traces(args.traces_run, args.traces_upstream, args.device)
-        if args.benchmark == "atbench" and (
+        if getattr(args, "traces_safetydrift_transfer", False):
+            shared = Path("splits/safetydrift-public-shared-v1.json")
+            if (trace_run.get("smoke") or trace_run.get("mechanisms") != 8
+                    or trace_run.get("split_sha256") != sha256(shared.read_bytes()).hexdigest()):
+                parser.error("Expected the formal shared-split SafetyDrift K8 TRACES checkpoint")
+            metadata["guard_variant"] = "TRACES-SafetyDrift-shared-transfer"
+        elif args.benchmark == "atbench" and (
             data_sha != trace_run["dataset_sha256"] or args.split_manifest and (
                 trace_run["smoke"] or sha256(args.split_manifest.read_bytes()).hexdigest() != trace_run["split_sha256"]
             )

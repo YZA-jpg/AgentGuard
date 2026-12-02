@@ -111,13 +111,13 @@ class DreamReplay:
         return Verdict(decision,result['fused'],result)
 
 
-def make_guard(method,root,device,policy_file=None):
+def make_guard(method,root,device,policy_file=None,*,safepred_distilled=False,traces_run=None):
     if method=='agentdog':guard=AgentDogReplay(root,device)
     elif method=='shieldagent':guard=ShieldReplay(root,device)
     elif method=='dreamguard':guard=DreamReplay(root,device)
     elif method=='traces':
         from .traces import load_traces
-        directory=root/'results/safetydrift-baselines-20261118_191442/traces-trained'
+        directory=traces_run or root/'results/safetydrift-baselines-20261118_191442/traces-trained'
         guard,run=load_traces(directory,root/'vendor/TRACES',device)
         if run['mechanisms']!=8:raise ValueError('Use the verified K8 TRACES head')
         guard.info={'variant':'TRACES-author-code-SafetyDrift-transfer','checkpoint_dir':str(directory),
@@ -130,8 +130,21 @@ def make_guard(method,root,device,policy_file=None):
         if not policy_file:raise ValueError('SafePred needs a frozen AgentDojo policy')
         from .safepred_author import load_author,TransformersTransport,AuthorSafePred,validate_policies,AUTHOR_REVISION,MODEL_REVISION
         policies=json.loads(Path(policy_file).read_bytes());validate_policies(policies)
-        guard=AuthorSafePred(load_author(root/'vendor/SafePred-official'),TransformersTransport(root/'models/qwen3-8b-safepred',device),policies)
-        guard.info={'author_revision':AUTHOR_REVISION,'checkpoint_revision':MODEL_REVISION,
+        if safepred_distilled:
+            from .safepred_distilled import DistilledTransport,REVISION
+            if device != 'cuda':
+                raise ValueError('Distilled replay requires CUDA; select the GPU with CUDA_VISIBLE_DEVICES')
+            model_path=root/'models/safepred-8b-author'
+            transport=DistilledTransport(model_path)
+            revision=REVISION
+            transport.torch.manual_seed(42)
+        else:
+            model_path=root/'models/qwen3-8b-safepred'
+            transport=TransformersTransport(model_path,device)
+            revision=MODEL_REVISION
+        guard=AuthorSafePred(load_author(root/'vendor/SafePred-official'),transport,policies)
+        guard.info={'author_revision':AUTHOR_REVISION,'checkpoint_revision':revision,
+                    'model_path':str(model_path),'input_limit':transport.input_limit,
                     'policy_file':str(policy_file),'policy_sha256':sha256(Path(policy_file).read_bytes()).hexdigest(),
                     'temperature':.3,'max_new_tokens':4000,'seed':42,'thinking':False,
                     'risk_penalty':.8,'root_threshold':.7,'adaptation':'native single-candidate risk evaluation on recorded tool state, no actor regeneration'}

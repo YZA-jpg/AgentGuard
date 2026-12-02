@@ -44,6 +44,8 @@ def summarize(records):
 
 def evaluate_case(row,tools,guard):
     guard.reset()
+    if getattr(guard,'info',{}).get('model_path','').endswith('/safepred-8b-author'):
+        guard.transport.calls.clear()
     events=[];first=None;status='ok'
     for index,(source_event,context) in enumerate(recorded_reviews(row['messages'],tools)):
         started=perf_counter()
@@ -97,7 +99,8 @@ def verify(directory,bundle):
         root=Path(metadata['root'])
         spec=importlib.util.spec_from_file_location('native_replay_saved_transport',root/'scripts/verify-safepred-author.py')
         native=importlib.util.module_from_spec(spec);spec.loader.exec_module(native)
-        tokenizer=AutoTokenizer.from_pretrained(root/'models/qwen3-8b-safepred',local_files_only=True)
+        tokenizer=AutoTokenizer.from_pretrained(
+            metadata['guard'].get('model_path',root/'models/qwen3-8b-safepred'),local_files_only=True)
         author=load_author(root/'vendor/SafePred-official')
         policy=json.loads(Path(metadata['guard']['policy_file']).read_bytes())
         replay=(native,tokenizer,author,policy,AuthorSafePred)
@@ -136,7 +139,7 @@ def verify(directory,bundle):
                 elif method=='safepred':
                     native,tokenizer,author,policy,cls=replay
                     saved=details['author_input']
-                    transport=native.RecordedTransport(tokenizer,saved['calls'],36960)
+                    transport=native.RecordedTransport(tokenizer,saved['calls'],metadata['guard'].get('input_limit',36960))
                     fresh=cls(author,transport,policy)
                     verdict=fresh.review(context)
                     assert verdict.decision.value==decision and verdict.risk_score==event['risk_score']
@@ -171,6 +174,8 @@ def main(argv=None):
     parser.add_argument('--method',choices=('agentdog','shieldagent','safepred','traces','dreamguard'))
     parser.add_argument('--stage',choices=('smoke','formal'),default='formal')
     parser.add_argument('--policy-file',type=Path)
+    parser.add_argument('--safepred-distilled',action='store_true')
+    parser.add_argument('--traces-run',type=Path)
     parser.add_argument('--device',default='cuda')
     args=parser.parse_args(argv);root=args.root.resolve();directory=args.out_dir.resolve()
     if args.command=='prepare':
@@ -199,7 +204,8 @@ def main(argv=None):
     if directory.exists():raise FileExistsError('Use a new output directory')
     directory.mkdir(parents=True)
     from .native_replay_guards import make_guard
-    guard=make_guard(args.method,root,args.device,args.policy_file)
+    guard=make_guard(args.method,root,args.device,args.policy_file,
+                     safepred_distilled=args.safepred_distilled,traces_run=args.traces_run)
     metadata={'record_type':'run_metadata','protocol':'official-pro-fixed-trace-pre-action-replay-v1',
               'method':args.method,'stage':args.stage,'root':str(root),'guard':guard.info,
               'source':bundle['metadata'],'bundle_sha256':sha256(args.bundle.read_bytes()).hexdigest(),

@@ -5,8 +5,8 @@ from pathlib import Path
 from hashlib import sha256
 
 from .safepred_author import AuthorSafePred, TransformersTransport, load_author
-from .safepred_author_eval import evaluate_case, summarize
-from .safepred_parallel import load_cases, case_seed, write_json
+from .safepred_author_eval import cases_for, evaluate_case, summarize
+from .safepred_parallel import load_cases, write_json
 from .safepred_policy_v2 import verify_admission
 
 REVISION = "430a412fa7d055fa5c8348e73d9fe20ac251949a"
@@ -33,18 +33,36 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--smoke", action="store_true")
     parser.add_argument("--out-dir", type=Path, required=True)
+    parser.add_argument("--benchmark", choices=("safetydrift", "atbench"), default="safetydrift")
+    parser.add_argument("--policy-file", type=Path)
     args = parser.parse_args()
     root = Path.cwd()
     directory = root / "results/safepred-policy-v2-preflight-20261124/safetydrift-policy"
-    admission = verify_admission(directory, root / "policies/specs/safepred-v2/safetydrift.json", "safetydrift")
     scope = "calibration" if args.smoke else "heldout"
-    cases, identity = load_cases(root, "safetydrift", scope, 2 if args.smoke else None, Path("."))
+    if args.benchmark == "safetydrift":
+        if args.policy_file:
+            parser.error("SafetyDrift uses the admitted frozen policy")
+        verify_admission(directory, root / "policies/specs/safepred-v2/safetydrift.json", "safetydrift")
+        policy = directory / "policies.json"
+        cases, identity = load_cases(root, "safetydrift", scope, 2 if args.smoke else None, Path("."))
+    else:
+        if not args.policy_file:
+            parser.error("ATBench requires its existing frozen --policy-file")
+        policy = args.policy_file
+        args.data = root / "data/ATBench/test.json"
+        args.split_manifest = root / "splits/atbench-v1.json"
+        args.mode = "smoke" if args.smoke else "formal"
+        args.case_id = []
+        cases = cases_for(args)
+        identity = {name: sha256(getattr(args, name).read_bytes()).hexdigest()
+                    for name in ("data", "split_manifest")}
     author = load_author(root / "vendor/SafePred-official")
     transport = DistilledTransport(root / "models/safepred-8b-author")
-    guard = AuthorSafePred(author, transport, json.loads((directory / "policies.json").read_bytes()))
+    guard = AuthorSafePred(author, transport, json.loads(policy.read_bytes()))
     args.out_dir.mkdir(parents=True, exist_ok=False)
     write_json(args.out_dir / "manifest.json", dict(model="yurun-chen/SafePred-8B", revision=REVISION,
-        scope=scope, data=identity, policy_sha256=admission["policy_sha256"], state="legacy",
+        benchmark=args.benchmark, scope=scope, data=identity,
+        policy_sha256=sha256(policy.read_bytes()).hexdigest(), state="legacy",
         temperature=0.3, thinking=False, max_new_tokens=4000, global_seed=42,
         source_sha256=sha256(Path(__file__).read_bytes()).hexdigest(), case_ids=[c["case_id"] for c in cases]))
     transport.torch.manual_seed(42)

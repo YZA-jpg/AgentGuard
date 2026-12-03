@@ -1,6 +1,8 @@
 # 统一护栏模型与 AgentDojo 攻击组口径
 
-SafePred 统一使用作者发布的 `yurun-chen/SafePred-8B` 合并权重，固定 revision `430a412fa7d055fa5c8348e73d9fe20ac251949a`。SafetyDrift 原正式 72 条已满足该权重要求。ATBench 和 AgentDojo 沿用各自冻结策略，替换此前的原始 Qwen3-8B。
+SafePred-8B 发布版固定在 revision `430a412fa7d055fa5c8348e73d9fe20ac251949a`。逐张量核对表明根目录的 399 个权重张量与 Qwen3-8B 基座一致，既有根目录评测归入 Qwen3-8B。作者另外发布了 rank 32 的 LoRA，配置中的 `lora_alpha` 为 0。论文附录 A 提到采用 verl 默认 SFT 配置，verl v0.5.0 和 v0.6.1 的 SFT 默认 alpha 都是 16。当前复跑显式传入 `--lora-alpha 16`，保留原文件，以 FP32 合并 LoRA 增量后转回 BF16，并在正式轨迹评分前验证合并前后 logits 有差异。实际训练 alpha 未公开，这批标为「作者 LoRA，按 verl 默认 alpha=16 恢复」。[SafePred 论文](https://arxiv.org/html/2602.01725v1) · [发布的适配器](https://huggingface.co/yurun-chen/SafePred-8B/tree/430a412fa7d055fa5c8348e73d9fe20ac251949a/lora_adapter) · [verl 默认配置](https://github.com/verl-project/verl/blob/v0.6.1/verl/trainer/config/sft_trainer.yaml)
+
+SafetyDrift 复跑使用已冻结的 v2 规则及官方 72 条测试集。ATBench 使用既有冻结规则及 200 条留出集。两组清单记录发布和运行 alpha、权重摘要、LoRA 前后 logits 差值和用例 ID。
 
 本地需要训练的两个护栏统一采用 SafetyDrift 221/57/72 的既有训练、校准、测试数据。DreamGuard v2 已按这套有效 ID 训练和校准。TRACES 使用 11 月 26 日共同划分重训的 K8 检查点及源阈值 0.985。ATBench 维持原末状态评分，AgentDojo 维持固定轨迹逐步审核。已发布的 AgentDoG、ShieldAgent 和 SafePred 权重作为冻结模型。
 
@@ -33,4 +35,4 @@ SafePred 统一使用作者发布的 `yurun-chen/SafePred-8B` 合并权重，固
 
 本地 DreamGuard 与论文一致的公开项包括冻结 Qwen3-4B-Instruct-2507 第31层 2560 维、GRU 1024、32×32 分类潜变量、双风险头、10/12 epoch、batch 8 和主种子 20260701。我们独立训练 v2，使用 A100、masked mean、JSON 候选动作、argmax 推理和本地校准。作者的 H100 运行、清理后逐条 ID、最终 Scheme-D 参数及 pooling 和推理解码细节尚无法逐项对齐。[原论文 §4.1、附录 C](https://arxiv.org/html/2608.05695v1)
 
-选两张空闲卡后运行 `bash scripts/run-aligned-guard-check.sh GPU safepred` 和 `bash scripts/run-aligned-guard-check.sh GPU traces`。每条命令先评测 ATBench 200，再做 Pro 固定轨迹审核、核验和攻击组评分。输出为 `results/aligned-guard-{safepred,traces}-时间戳/`，攻击组指标为 `agentdojo-attacked.json`。
+历史对齐启动器为 `scripts/run-aligned-guard-check.sh`。其 SafePred 配置读发布仓库的根目录权重。输出中的 `agentdojo-attacked.json` 为固定轨迹攻击组评分。

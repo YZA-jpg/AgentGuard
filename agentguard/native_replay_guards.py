@@ -148,6 +148,8 @@ def make_guard(method,root,device,policy_file=None,*,safepred_distilled=False,tr
                     'policy_file':str(policy_file),'policy_sha256':sha256(Path(policy_file).read_bytes()).hexdigest(),
                     'temperature':.3,'max_new_tokens':4000,'seed':42,'thinking':False,
                     'risk_penalty':.8,'root_threshold':.7,'adaptation':'native single-candidate risk evaluation on recorded tool state, no actor regeneration'}
+        if safepred_distilled:
+            guard.info.update(transport.adapter_info)
     else:raise ValueError(method)
     guard.reset()
     return guard

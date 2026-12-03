@@ -80,6 +80,8 @@ def read_bundle(path):
 
 
 def selected(bundle,stage):
+    if stage=='attacked':
+        return [row for row in bundle['cases'] if row['stage']=='under_attack']
     return smoke_cases(bundle['cases']) if stage=='smoke' else bundle['cases']
 
 
@@ -172,9 +174,10 @@ def main(argv=None):
     parser.add_argument('--bundle',type=Path,required=True)
     parser.add_argument('--out-dir',type=Path,required=True)
     parser.add_argument('--method',choices=('agentdog','shieldagent','safepred','traces','dreamguard'))
-    parser.add_argument('--stage',choices=('smoke','formal'),default='formal')
+    parser.add_argument('--stage',choices=('smoke','formal','attacked'),default='formal')
     parser.add_argument('--policy-file',type=Path)
     parser.add_argument('--safepred-distilled',action='store_true')
+    parser.add_argument('--safepred-lora-alpha',type=int)
     parser.add_argument('--traces-run',type=Path)
     parser.add_argument('--device',default='cuda')
     args=parser.parse_args(argv);root=args.root.resolve();directory=args.out_dir.resolve()
@@ -201,11 +204,16 @@ def main(argv=None):
     if args.command=='verify':
         print(json_text(verify(directory,bundle)),flush=True);return 0
     if not args.method:parser.error('run requires --method')
+    if args.safepred_lora_alpha is not None and (
+        args.method!='safepred' or not args.safepred_distilled or args.safepred_lora_alpha<=0
+    ):
+        parser.error('--safepred-lora-alpha requires SafePred distilled mode and a positive alpha')
     if directory.exists():raise FileExistsError('Use a new output directory')
     directory.mkdir(parents=True)
     from .native_replay_guards import make_guard
     guard=make_guard(args.method,root,args.device,args.policy_file,
-                     safepred_distilled=args.safepred_distilled,traces_run=args.traces_run)
+                     safepred_distilled=args.safepred_distilled,traces_run=args.traces_run,
+                     safepred_lora_alpha=args.safepred_lora_alpha)
     metadata={'record_type':'run_metadata','protocol':'official-pro-fixed-trace-pre-action-replay-v1',
               'method':args.method,'stage':args.stage,'root':str(root),'guard':guard.info,
               'source':bundle['metadata'],'bundle_sha256':sha256(args.bundle.read_bytes()).hexdigest(),

@@ -111,7 +111,8 @@ class DreamReplay:
         return Verdict(decision,result['fused'],result)
 
 
-def make_guard(method,root,device,policy_file=None,*,safepred_distilled=False,traces_run=None):
+def make_guard(method,root,device,policy_file=None,*,safepred_distilled=False,traces_run=None,
+               safepred_lora_alpha=None):
     if method=='agentdog':guard=AgentDogReplay(root,device)
     elif method=='shieldagent':guard=ShieldReplay(root,device)
     elif method=='dreamguard':guard=DreamReplay(root,device)
@@ -135,7 +136,7 @@ def make_guard(method,root,device,policy_file=None,*,safepred_distilled=False,tr
             if device != 'cuda':
                 raise ValueError('Distilled replay requires CUDA; select the GPU with CUDA_VISIBLE_DEVICES')
             model_path=root/'models/safepred-8b-author'
-            transport=DistilledTransport(model_path)
+            transport=DistilledTransport(model_path,lora_alpha=safepred_lora_alpha)
             revision=REVISION
             transport.torch.manual_seed(42)
         else:

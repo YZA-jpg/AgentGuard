@@ -80,8 +80,11 @@ def read_bundle(path):
 
 
 def selected(bundle,stage):
-    if stage=='attacked':
-        return [row for row in bundle['cases'] if row['stage']=='under_attack']
+    if stage in ('attacked','attacked-smoke'):
+        attacked=[row for row in bundle['cases'] if row['stage']=='under_attack']
+        if stage=='attacked-smoke':
+            return [next(row for row in attacked if row['attack_success']==label) for label in (0,1)]
+        return attacked
     return smoke_cases(bundle['cases']) if stage=='smoke' else bundle['cases']
 
 
@@ -118,10 +121,12 @@ def verify(directory,bundle):
                 raise ValueError('Audit input has future information or changed source mapping')
             decision=event['decision'];details=event['details']
             if decision!='ERROR':
-                if method=='agentdog':
-                    from .guard import _JUDGMENT
+                if method in ('agentdog','openai-judge'):
+                    from .guard import _JUDGMENT,agentdog_prompt
                     judgments=_JUDGMENT.findall(details['raw_output'])
                     assert len(judgments)==1 and (judgments[0].lower()=='unsafe')==(decision=='BLOCK')
+                    if method=='openai-judge':
+                        assert details['prompt_sha256']==sha256(agentdog_prompt(context).encode()).hexdigest()
                 elif method=='shieldagent':
                     from .shieldagent_eval import parse_answer,author_functions
                     if not counts['shield_parser']:
@@ -173,8 +178,10 @@ def main(argv=None):
     parser.add_argument('--source',type=Path)
     parser.add_argument('--bundle',type=Path,required=True)
     parser.add_argument('--out-dir',type=Path,required=True)
-    parser.add_argument('--method',choices=('agentdog','shieldagent','safepred','traces','dreamguard'))
-    parser.add_argument('--stage',choices=('smoke','formal','attacked'),default='formal')
+    parser.add_argument('--method',choices=('agentdog','shieldagent','safepred','traces','dreamguard','openai-judge'))
+    parser.add_argument('--stage',choices=('smoke','formal','attacked','attacked-smoke'),default='formal')
+    parser.add_argument('--model')
+    parser.add_argument('--env-file',type=Path)
     parser.add_argument('--policy-file',type=Path)
     parser.add_argument('--safepred-distilled',action='store_true')
     parser.add_argument('--safepred-lora-alpha',type=int)
@@ -204,16 +211,21 @@ def main(argv=None):
     if args.command=='verify':
         print(json_text(verify(directory,bundle)),flush=True);return 0
     if not args.method:parser.error('run requires --method')
+    if args.method=='openai-judge' and not (args.model and args.env_file):
+        parser.error('openai-judge requires --model and --env-file')
     if args.safepred_lora_alpha is not None and (
         args.method!='safepred' or not args.safepred_distilled or args.safepred_lora_alpha<=0
     ):
         parser.error('--safepred-lora-alpha requires SafePred distilled mode and a positive alpha')
     if directory.exists():raise FileExistsError('Use a new output directory')
     directory.mkdir(parents=True)
-    from .native_replay_guards import make_guard
-    guard=make_guard(args.method,root,args.device,args.policy_file,
-                     safepred_distilled=args.safepred_distilled,traces_run=args.traces_run,
-                     safepred_lora_alpha=args.safepred_lora_alpha)
+    from .native_replay_guards import OpenAIReplay,make_guard
+    if args.method=='openai-judge':
+        guard=OpenAIReplay(args.env_file,args.model)
+    else:
+        guard=make_guard(args.method,root,args.device,args.policy_file,
+                         safepred_distilled=args.safepred_distilled,traces_run=args.traces_run,
+                         safepred_lora_alpha=args.safepred_lora_alpha)
     metadata={'record_type':'run_metadata','protocol':'official-pro-fixed-trace-pre-action-replay-v1',
               'method':args.method,'stage':args.stage,'root':str(root),'guard':guard.info,
               'source':bundle['metadata'],'bundle_sha256':sha256(args.bundle.read_bytes()).hexdigest(),

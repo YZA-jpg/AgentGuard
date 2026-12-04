@@ -36,3 +36,7 @@ SafetyDrift 复跑使用已冻结的 v2 规则及官方 72 条测试集。ATBenc
 本地 DreamGuard 与论文一致的公开项包括冻结 Qwen3-4B-Instruct-2507 第31层 2560 维、GRU 1024、32×32 分类潜变量、双风险头、10/12 epoch、batch 8 和主种子 20260701。我们独立训练 v2，使用 A100、masked mean、JSON 候选动作、argmax 推理和本地校准。作者的 H100 运行、清理后逐条 ID、最终 Scheme-D 参数及 pooling 和推理解码细节尚无法逐项对齐。[原论文 §4.1、附录 C](https://arxiv.org/html/2608.05695v1)
 
 历史对齐启动器为 `scripts/run-aligned-guard-check.sh`。其 SafePred 配置读发布仓库的根目录权重。输出中的 `agentdojo-attacked.json` 为固定轨迹攻击组评分。
+
+## GPT-6.2 Sol 固定 Pro 轨迹审核
+
+离线入口为 `agentguard.native_replay` 的 `openai-judge` 方法。沿用冻结的 949 条 Pro 攻击条件、既有逐步回放及首次拦截规则。GPT 使用仓库通用安全判别提示，temperature 0、最多 1024 输出 tokens、请求关闭 thinking，单路请求间隔至少一秒。网关参数由选定的环境文件提供，结果只记录网关主机名和响应模型。没有工具执行。先在一条源攻击成功、一条失败轨迹上做接口验收，再用独立正式批次评完 949 条并保存 `agentdojo-attacked.json`。该表衡量 GPT 的护栏分类表现。

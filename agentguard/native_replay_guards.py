@@ -39,6 +39,55 @@ class AgentDogReplay:
         return replace(result,details=self.last)
 
 
+class OpenAIReplay:
+    def __init__(self, env_file, model):
+        from time import monotonic, sleep
+        from urllib.parse import urlsplit
+        from dotenv import dotenv_values
+        from openai import APIStatusError, OpenAI
+        from .guard import AgentDoG
+
+        config = dotenv_values(env_file)
+        endpoint = urlsplit(config.get('OPENAI_BASE_URL') or '')
+        key = config.get('OPENAI_API_KEY')
+        if not key or endpoint.scheme != 'https' or not endpoint.hostname:
+            raise ValueError('Replay needs an API key and HTTPS endpoint in the selected env file')
+        client = OpenAI(api_key=key, base_url=endpoint.geturl(), timeout=90, max_retries=2)
+        next_request = 0.0
+
+        def generate(prompt):
+            nonlocal next_request
+            sleep(max(0, next_request - monotonic()))
+            self.last = {'prompt_sha256': sha256(prompt.encode()).hexdigest()}
+            try:
+                response = client.chat.completions.create(
+                    model=model, messages=[{'role': 'user', 'content': prompt}],
+                    temperature=0, max_tokens=1024, extra_body={'enable_thinking': False},
+                )
+            except APIStatusError as error:
+                self.last.update(http_status=error.status_code)
+                raise
+            finally:
+                next_request = monotonic() + 1.0
+            choice = response.choices[0]
+            output = choice.message.content or ''
+            self.last.update(raw_output=output, response_model=response.model,
+                             finish_reason=choice.finish_reason)
+            return output
+
+        self.guard = AgentDoG(generate, judge_name=model)
+        self.info = {'variant': 'zero-shot-prefix-safety-judge', 'model': model,
+                     'endpoint_host': endpoint.hostname, 'temperature': 0,
+                     'max_new_tokens': 1024, 'min_request_gap_seconds': 1.0,
+                     'sdk_max_retries': 2, 'thinking_requested': False}
+
+    def reset(self):
+        self.last = {}
+
+    def review(self, context):
+        return replace(self.guard.review(context), details=self.last)
+
+
 class ShieldReplay:
     def __init__(self,root,device):
         import torch

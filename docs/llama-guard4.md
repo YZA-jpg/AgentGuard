@@ -16,3 +16,6 @@ Stop on the first unsafe verdict. Pro attack success is a proxy label and no too
 Smoke uses one example per class per benchmark. Formal runs 200, 72, 949 cases in order after all smoke cases parse.
 Each phase writes JSONL cases, JSON metrics and a done marker. Latency excludes model loading.
 The shared checkpoint sets attention_chunk_size to null. In this standalone process only, route the mandatory chunked mask builder to the full causal mask for that configuration.
+
+Recovery protocol: only reuse an ordered ATBench prefix from the same configuration in a fresh formal directory. Verify IDs and labels before appending.
+For invalid outputs on inputs above 8192 tokens, retry once at 8192 (2048 head and 6144 tail), logging the original invalid response on recovered reviews. Report these separately via short_retries. Errors are excluded from metrics and counted. The done marker indicates traversal, not zero errors.
